@@ -25,12 +25,15 @@
 $string['addmorechoiceblanks'] = 'Blanks for {no} more choices';
 $string['answer'] = 'Answer';
 $string['blank'] = 'blank';
+$string['blankempty'] = 'empty';
 $string['blanknumber'] = 'Blank {$a}';
+$string['blankoption'] = 'option: {$a}';
 $string['correctansweris'] = 'The correct answer is: {$a}';
 $string['choicesacceptedtext'] = 'Write the answers to be dragged into the gaps. You can include extra answers to increase difficulty. <br/>
 Accepted text formatting: &lt;sub&gt;, &lt;sup&gt;, &lt;b&gt;, &lt;i&gt;, &lt;em&gt;, &lt;strong&gt;. TeX is also accepted, using $$ at the start and at the end.';
 $string['errorlimitedchoice'] = 'Choice [[{$a}]] has been used more than once without being set to "Unlimited". Please recheck this question.';
 $string['infinite'] = 'Unlimited';
+$string['keyboardinstructions'] = 'Use the arrow keys or Space to choose an option. Press Delete, Backspace or Escape to clear it.';
 $string['pleaseputananswerineachbox'] = 'Please put an answer in each box.';
 $string['pluginname'] = 'Drag and drop into text';
 $string['pluginname_help'] = 'Drag and drop into text questions require the respondent to drag words or phrases into the correct gaps in the question text. [[1]], [[2]], [[3]], ... are used as placeholders in the question text, with the correct answers specified as choice answers 1, 2, 3, ... respectively. Choice answers may be grouped so that all answers in a particular group are coloured the same as the gaps for them in the question text. Choice answers marked as unlimited may be used in more than one gap.';

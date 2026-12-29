@@ -60,6 +60,67 @@ Feature: Preview a drag-drop into text question
     And I should see "Mark 0.00 out of 1.00"
 
   @javascript
+  Scenario: Spaces and the choices placed in them are announced to screen readers.
+    Given I am on the "Drag to text" "core_question > preview" page logged in as teacher
+    When I type " " into space "1" in the drag and drop onto image question
+    Then the "role" attribute of ".que.ddwtos .drop.place2" "css_element" should contain "spinbutton"
+    And the "aria-valuetext" attribute of ".que.ddwtos .drop.place2" "css_element" should contain "empty"
+    And the "role" attribute of ".que.ddwtos .draghome.inplace1" "css_element" should contain "spinbutton"
+    And the "aria-label" attribute of ".que.ddwtos .draghome.inplace1" "css_element" should contain "Blank 1"
+    And the "aria-valuetext" attribute of ".que.ddwtos .draghome.inplace1" "css_element" should contain "option: quick"
+    And the "aria-describedby" attribute of ".que.ddwtos .drop.place2" "css_element" should contain "instructions"
+    And the "aria-describedby" attribute of ".que.ddwtos .draghome.inplace1" "css_element" should not be set
+    And ".que.ddwtos .draggrouphomes1 [role='spinbutton']" "css_element" should not exist
+
+  @javascript
+  Scenario: Pressing Escape on an empty space does not stop the keyboard working.
+    Given I am on the "Drag to text" "core_question > preview" page logged in as teacher
+    When I click on ".que.ddwtos .drop.place1" "css_element"
+    And I press the escape key
+    And I press the down key
+    Then ".que.ddwtos .draghome.inplace1" "css_element" should exist
+
+  @javascript
+  Scenario: Delete and Backspace clear a space.
+    Given I am on the "Drag to text" "core_question > preview" page logged in as teacher
+    When I type " " into space "1" in the drag and drop onto image question
+    And I press the delete key
+    And I type " " into space "2" in the drag and drop onto image question
+    And I press the backspace key
+    Then ".que.ddwtos .draghome.inplace1" "css_element" should not exist
+    And ".que.ddwtos .draghome.inplace2" "css_element" should not exist
+
+  @javascript
+  Scenario: Spaces are not announced as controls once the question is submitted.
+    Given I am on the "Drag to text" "core_question > preview" page logged in as teacher
+    And I type " " into space "1" in the drag and drop onto image question
+    When I press "Submit and finish"
+    Then ".que.ddwtos [role='spinbutton']" "css_element" should not exist
+
+  @javascript
+  Scenario: Unlimited choices placed with the keyboard are announced as their own spaces.
+    Given I am on the "Drag to text infinite" "core_question > preview" page logged in as teacher
+    When I type " " into space "1" in the drag and drop onto image question
+    And I type " " into space "2" in the drag and drop onto image question
+    Then the "aria-label" attribute of ".que.ddwtos .draghome.inplace1" "css_element" should contain "Blank 1"
+    And the "aria-label" attribute of ".que.ddwtos .draghome.inplace2" "css_element" should contain "Blank 2"
+    And the "aria-valuetext" attribute of ".que.ddwtos .draghome.inplace2" "css_element" should contain "option: Option1"
+    And ".que.ddwtos .draggrouphomes1 [role]" "css_element" should not exist
+    And ".que.ddwtos .draggrouphomes1 [aria-valuetext]" "css_element" should not exist
+
+  @javascript
+  Scenario: Unlimited choices are announced as their own spaces after the page is reloaded.
+    Given I am on the "Drag to text infinite" "core_question > preview" page logged in as teacher
+    And I type " " into space "1" in the drag and drop onto image question
+    And I type " " into space "2" in the drag and drop onto image question
+    When I press "Save"
+    Then the "aria-label" attribute of ".que.ddwtos .draghome.inplace1" "css_element" should contain "Blank 1"
+    And the "aria-label" attribute of ".que.ddwtos .draghome.inplace2" "css_element" should contain "Blank 2"
+    And the "aria-valuetext" attribute of ".que.ddwtos .draghome.inplace2" "css_element" should contain "option: Option1"
+    And ".que.ddwtos .draggrouphomes1 [role]" "css_element" should not exist
+    And ".que.ddwtos .draggrouphomes1 [aria-valuetext]" "css_element" should not exist
+
+  @javascript
   Scenario: Preview a question that uses strange group numbers using the keyboard.
     Given the following "questions" exist:
       | questioncategory | qtype  | name         | template  |
