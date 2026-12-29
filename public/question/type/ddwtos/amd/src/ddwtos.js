@@ -41,17 +41,45 @@ define([
     'jquery',
     'core/dragdrop',
     'core/key_codes',
+    'core/str',
+    'core/pending',
+    'core/notification',
     'core_form/changechecker',
     'core_filters/events',
 ], function(
     $,
     dragDrop,
     keys,
+    Str,
+    Pending,
+    Notification,
     FormChangeChecker,
     filterEvent
 ) {
 
     "use strict";
+
+    /**
+     * Key codes not in core/key_codes.
+     */
+    const KEY_BACKSPACE = 8,
+        KEY_DELETE = 46;
+
+    /**
+     * Attributes copied from a blank onto the choice placed in it, so that it is announced as the blank.
+     * The keyboard instructions (aria-describedby) stay on the empty blank, so they are not read after every change.
+     */
+    const DROP_ARIA_ATTRIBUTES = ['role', 'aria-label'];
+
+    /**
+     * Attributes a drag has only while it is placed in a blank.
+     */
+    const PLACED_ARIA_ATTRIBUTES = DROP_ARIA_ATTRIBUTES.concat(['aria-valuetext']);
+
+    /**
+     * Attributes that depend on where a drag is, rather than on which choice it is.
+     */
+    const POSITION_ATTRIBUTES = ['class', 'style', 'tabindex'].concat(PLACED_ARIA_ATTRIBUTES);
 
     /**
      * Object to handle one drag-drop into text question.
@@ -159,13 +187,17 @@ define([
             if ($(node).get(0) === currentFilteredItem.get(0)) {
                 return;
             }
-            const originalClass = $(node).attr('class');
-            const originalStyle = $(node).attr('style');
             // We want to keep all the handler and event for filtered item, so using clone is the only choice.
             const filteredDragDropClone = currentFilteredItem.clone();
-            // Replace the class and style of the drag drop item we want to replace for the clone.
-            filteredDragDropClone.attr('class', originalClass);
-            filteredDragDropClone.attr('style', originalStyle);
+            // The clone takes the place of this item, so give it this item's position-specific attributes.
+            POSITION_ATTRIBUTES.forEach((name) => {
+                const value = $(node).attr(name);
+                if (value === undefined) {
+                    filteredDragDropClone.removeAttr(name);
+                } else {
+                    filteredDragDropClone.attr(name, value);
+                }
+            });
             // Insert into DOM.
             $(node).before(filteredDragDropClone);
             // Add the item has been replaced to a list so we can remove it later.
@@ -174,6 +206,14 @@ define([
 
         listOfModifiedDragDrop.forEach(function(node) {
             $(node).remove();
+        });
+        // A placed choice's value was read before the filter rendered it (for example TeX source), so read it again.
+        this.getRoot().find('.draghome.placed.group' + group + '.choice' + choice).each((i, node) => {
+            const drag = $(node),
+                  place = thisQ.getClassnameNumericSuffix(drag, 'inplace');
+            if (place !== null) {
+                thisQ.setPlacedDragAria(drag, thisQ.getDrop(drag, place));
+            }
         });
         // Save the current height and width.
         const currentHeight = currentFilteredItem.height();
@@ -450,13 +490,16 @@ define([
      *
      * @param {jQuery|null} drag the item to place. If null, clear the place.
      * @param {jQuery} drop the place to put it.
+     * @return {boolean} whether an animation was started (it ends with the qtype_ddwtos-dragmoved event).
      */
     DragDropToTextQuestion.prototype.sendDragToDrop = function(drag, drop) {
         // Send drag home if there is no place in drop.
         if (this.getPlace(drop) === null) {
             this.sendDragHome(drag);
-            return;
+            return drag.length !== 0;
         }
+
+        let animated = false;
 
         // Is there already a drag in this drop? if so, evict it.
         var oldDrag = this.getCurrentDragInPlace(this.getPlace(drop));
@@ -465,13 +508,14 @@ define([
             // When infinite group and there is already a drag in a drop, reject the exact clone in the same drop.
             if (this.hasDropSameDrag(currentPlace, drop, oldDrag, drag)) {
                 this.sendDragHome(drag);
-                return;
+                return true;
             }
             var hiddenDrop = this.getDrop(oldDrag, currentPlace);
             hiddenDrop.addClass('active');
             oldDrag.addClass('beingdragged');
             oldDrag.offset(hiddenDrop.offset());
             this.sendDragHome(oldDrag);
+            animated = true;
         }
 
         if (drag.length === 0) {
@@ -482,15 +526,98 @@ define([
         } else {
             // Prevent the drag item drop into two drop-zone.
             if (this.getClassnameNumericSuffix(drag, 'inplace')) {
-                return;
+                return animated;
             }
 
             this.setInputValue(this.getPlace(drop), this.getChoice(drag));
             drag.removeClass('unplaced')
                 .addClass('placed inplace' + this.getPlace(drop));
             drag.attr('tabindex', 0);
+            this.setPlacedDragAria(drag, drop);
             this.animateTo(drag, drop);
+            animated = true;
         }
+        return animated;
+    };
+
+    /**
+     * Get the text a screen reader should say for a drag, for example for an equation a filter rendered.
+     *
+     * Follows the main accessible-name rules: hidden content (aria-hidden, hidden or display: none) is skipped,
+     * an element with an aria-label is read by its label, an image by its alt text, and an SVG by its title or
+     * description. Only the drag's contents are read, because the drag itself carries the blank's label.
+     * Nothing is parsed as HTML.
+     *
+     * @param {jQuery} drag the drag.
+     * @return {string} the text.
+     */
+    DragDropToTextQuestion.prototype.getDragText = function(drag) {
+        const parts = [];
+        const addNode = (node) => {
+            if (node.nodeType === Node.TEXT_NODE) {
+                parts.push(node.nodeValue);
+                return;
+            }
+            if (node.nodeType !== Node.ELEMENT_NODE || node.getAttribute('aria-hidden') === 'true' ||
+                    node.hidden || window.getComputedStyle(node).display === 'none') {
+                return;
+            }
+            const name = node.nodeName.toLowerCase();
+            if (name === 'script' || name === 'style') {
+                return;
+            }
+            let label = node.getAttribute('aria-label');
+            if (!label && name === 'img') {
+                label = node.getAttribute('alt');
+            }
+            if (!label && name === 'svg') {
+                const description = node.querySelector('title') || node.querySelector('desc');
+                label = description ? description.textContent : null;
+            }
+            if (label || name === 'img') {
+                // Spaces keep the label apart from the text around it.
+                parts.push(' ' + (label || '') + ' ');
+                return;
+            }
+            node.childNodes.forEach(addNode);
+        };
+        drag.get(0).childNodes.forEach(addNode);
+        return parts.join('').replace(/\s+/g, ' ').trim();
+    };
+
+    /**
+     * Give a placed drag the role, label and value of the blank it is in, so screen readers announce the blank
+     * and the chosen option when the drag gets focus.
+     *
+     * @param {jQuery} drag the drag that has just been placed.
+     * @param {jQuery} drop the blank it was placed in.
+     */
+    DragDropToTextQuestion.prototype.setPlacedDragAria = function(drag, drop) {
+        if (!drop.attr('role')) {
+            // Read-only blanks have no role, and their choices need none.
+            return;
+        }
+        DROP_ARIA_ATTRIBUTES.forEach((name) => {
+            drag.attr(name, drop.attr(name));
+        });
+        const text = this.getDragText(drag);
+        // The renderer preloads this string, so it arrives long before the animation ends and the drag gets focus.
+        const pending = new Pending('qtype_ddwtos/setPlacedDragAria');
+        // Fill in {$a} here, because core uses String.replace, which treats $& and $$ in the text as patterns.
+        Str.getString('blankoption', 'qtype_ddwtos').then((template) => {
+            const valuetext = template.split('{$a}').join(text);
+            drag.attr('aria-valuetext', valuetext);
+            return valuetext;
+        }).catch(Notification.exception).finally(pending.resolve);
+    };
+
+    /**
+     * Remove the blank's role, label and value from a drag that has left it.
+     *
+     * @param {jQuery} drag the drag.
+     */
+    DragDropToTextQuestion.prototype.clearDragAria = function(drag) {
+        drag.removeAttr(PLACED_ARIA_ATTRIBUTES.join(' '));
     };
 
     /**
@@ -523,6 +650,7 @@ define([
             drag.removeClass('inplace' + currentPlace);
         }
         drag.data('unplaced', true);
+        this.clearDragAria(drag);
 
         this.animateTo(drag, this.getDragHome(this.getGroup(drag), this.getChoice(drag)));
     };
@@ -531,7 +659,7 @@ define([
      * Handles keyboard events on drops.
      *
      * Drops are focusable. Once focused, right/down/space switches to the next choice, and
-     * left/up switches to the previous. Escape clear.
+     * left/up switches to the previous. Escape, Delete and Backspace clear.
      *
      * @param {KeyboardEvent} e
      */
@@ -560,6 +688,8 @@ define([
                 break;
 
             case keys.escape:
+            case KEY_DELETE:
+            case KEY_BACKSPACE:
                 break;
 
             default:
@@ -596,7 +726,10 @@ define([
         }
 
         e.preventDefault();
-        this.sendDragToDrop(nextDrag, drop);
+        if (!this.sendDragToDrop(nextDrag, drop)) {
+            // Nothing moved, so no qtype_ddwtos-dragmoved event will release the keyboard. Release it now.
+            questionManager.isKeyboardNavigation = false;
+        }
     };
 
     /**
@@ -972,9 +1105,9 @@ define([
             if (questionManager.isKeyboardNavigation) {
                 return;
             }
-            questionManager.isKeyboardNavigation = true;
             var question = questionManager.getQuestionForEvent(e);
             if (question) {
+                questionManager.isKeyboardNavigation = true;
                 question.handleKeyPress(e);
             }
         },
