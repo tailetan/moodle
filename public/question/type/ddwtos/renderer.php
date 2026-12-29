@@ -63,6 +63,16 @@ class qtype_ddwtos_renderer extends qtype_elements_embedded_in_question_text_ren
         }
         $result .= html_writer::tag('div', $dragboxs, array('class' => implode(' ', $classes)));
 
+        if (!$options->readonly) {
+            // Hidden, but still read out as the description of each blank.
+            $result .= html_writer::span(
+                get_string('keyboardinstructions', 'qtype_ddwtos'),
+                '',
+                ['id' => $this->instructions_id($qa), 'hidden' => 'hidden'],
+            );
+            $this->page->requires->strings_for_js(['blankoption'], 'qtype_ddwtos');
+        }
+
         // We abuse the clear_wrong method to output the hidden form fields we
         // want irrespective of whether we are actually clearing the wrong
         // bits of the response.
@@ -77,7 +87,6 @@ class qtype_ddwtos_renderer extends qtype_elements_embedded_in_question_text_ren
         $question = $qa->get_question();
         $group = $question->places[$place];
         $label = $options->add_question_identifier_to_label(get_string('blanknumber', 'qtype_ddwtos', $place));
-        $boxcontents = '&#160;' . html_writer::tag('span', $label, array('class' => 'accesshide'));
 
         $value = $qa->get_last_qt_var($question->field($place));
 
@@ -87,8 +96,17 @@ class qtype_ddwtos_renderer extends qtype_elements_embedded_in_question_text_ren
 
         if ($options->readonly) {
             $attributes['class'] .= ' readonly';
+            $boxcontents = '&#160;' . html_writer::tag('span', $label, ['class' => 'accesshide']);
         } else {
+            // A spinbutton makes screen readers switch to focus mode, so the arrow keys and Space reach the question.
+            // The JavaScript copies the role and label onto any choice placed here. The instructions stay on the
+            // empty blank only, so they are not read after every change.
             $attributes['tabindex'] = '0';
+            $attributes['role'] = 'spinbutton';
+            $attributes['aria-label'] = $label;
+            $attributes['aria-valuetext'] = get_string('blankempty', 'qtype_ddwtos');
+            $attributes['aria-describedby'] = $this->instructions_id($qa);
+            $boxcontents = '&#160;';
         }
 
         $feedbackimage = '';
@@ -103,6 +121,16 @@ class qtype_ddwtos_renderer extends qtype_elements_embedded_in_question_text_ren
         }
 
         return html_writer::tag('span', $boxcontents, $attributes) . ' ' . $feedbackimage;
+    }
+
+    /**
+     * Get the id of the element holding the keyboard instructions for the blanks.
+     *
+     * @param question_attempt $qa the question attempt.
+     * @return string the element id.
+     */
+    protected function instructions_id(question_attempt $qa): string {
+        return $this->box_id($qa, 'instructions');
     }
 
     protected function drag_boxes($qa, $group, $choices, question_display_options $options) {
